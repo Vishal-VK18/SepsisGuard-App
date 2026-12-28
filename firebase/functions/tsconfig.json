@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "outDir": "compiled",
+    "skipLibCheck": true,
+    "noEmitOnError": true
+  },
+  "include": ["dispatch.ts"]
+}

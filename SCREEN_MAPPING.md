@@ -1,0 +1,97 @@
+# Figma reference to Flutter destination (adapted states)
+- 01_Splash → Launch
+- 02_Onboarding_Watch → Intro
+- 03_Onboarding_Vitals → Intro
+- 04_Onboarding_Connected_Care → Intro
+- 05_Welcome_back → Access
+- 06_Create_account → Access registration
+- 07_Forgot_password → Access reset
+- 08_Lets_get_connected → Setup
+- 09_First_time_setup → Setup
+- 10_Home_Dashboard → Home
+- 11_Home_No_watch → Home
+- 12_Live_monitoring → Monitor
+- 13_Heart_rate → Vital
+- 14_Blood_oxygen → Vital
+- 15_Temperature → Vital
+- 16_Respiratory_rate → Vital
+- 17_Body_position → Position
+- 18_Device_warnings → Alerts
+- 19_Your_connections → Connections
+- 20_Find_your_watch → Watch
+- 21_Pair_watch → Watch
+- 22_Watch_details → Watch
+- 23_Connect_your_desktop → Desktop
+- 24_Scan_QR_code → Scanner
+- 25_Enter_address → Desktop
+- 26_Desktop_details → Desktop
+- 27_Synchronization → Sync
+- 28_Desktop_offline → Sync
+- 29_Patients → Patients
+- 30_Add_patient → Admin-only provisioning
+- 31_Patient_profile → Monitor
+- 32_Alerts → Alerts
+- 33_Critical_device_alert → Alert detail
+- 34_Alert_details → Alert detail
+- 35_History → History
+- 36_Report_preview → Report
+- 37_Notifications → Notifications
+- 38_Profile → Profile
+- 39_Settings → Settings
+- 40_Help_and_support → Help
+- 41_Bluetooth_disabled → Watch
+- 42_Bluetooth_permission_denied → Watch
+- 43_No_device_found → Watch
+- 44_Watch_connection_lost → Watch
+- 45_Watch_reconnecting → Watch
+- 46_Watch_connected → Watch
+- 47_Sensor_unavailable → Monitor
+- 48_Waiting_for_first_reading → Monitor
+- 49_Poor_signal_quality → Monitor
+- 50_Stale_reading → Monitor
+- 51_No_patient_selected → Patients
+- 52_Patient_reassignment_confirmation → Patient-only watch binding replaces reassignment
+- 53_Empty_patient_list → Patients
+- 54_Desktop_unavailable → Desktop
+- 55_Wi_Fi_disconnected → Desktop
+- 56_Invalid_pairing_code → Desktop
+- 57_Desktop_connected_successfully → Desktop
+- 58_Offline_readings_saved → Sync
+- 59_Synchronization_in_progress → Sync
+- 60_Synchronization_completed → Sync
+- 61_Synchronization_failed → Sync
+- 62_No_active_alerts → Alerts
+- 63_No_historical_readings → History
+- 64_Report_exported_successfully → Report
+- 65_Loading_skeletons → Loading
+- 66_End_monitoring_confirmation → Watch
+- 67_Forget_watch_confirmation → Watch
+- 68_Logout_confirmation → Profile
+- 69_Background_monitoring_permission → Setup
+- 70_Low_storage_warning → Storage
+- 71_Check_your_inbox → Access
+- 72_Camera_access_needed → Scanner
+- 73_Connection_verified → Desktop
+- 74_Remove_desktop → Desktop
+- 75_Alert_acknowledged → Alert detail
+- 76_Add_a_note → Notes
+- 77_Confirm_secure_export → Report
+- 78_Edit_profile → Profile
+- 79_Local_data_and_privacy → Storage
+- 80_Heart_rate → Vital
+- 81_Blood_oxygen → Vital
+- 82_Temperature → Vital
+- 83_Respiratory_rate → Vital
+- 84_Both_devices_disconnected → Connections
+- 85_Assignment_updated → Patients
+- 86_Pairing_failed → Watch
+- 87_Patient_validation → Registration replaces admin form
+- 88_Prototype_index → Design-only index omitted
+
+## How to read the mapping
+
+- Launch and Intro are in lib/main.dart. Access and its form states are in lib/features/access.dart.
+- Home is the authenticated shell in lib/features/home.dart. Monitor, Vital, Position, Patients, Notes, Alerts, Chart and History are shared destinations in care.dart. A patient cannot change the selected patient. Reports use reports.dart.
+- The setup, watch, scanner, desktop and sync states use connections.dart with BLE and WSS services. The Flutter screens combine supporting states as inline panels, actions and dialogs. Connection and delivery claims depend on real callbacks.
+- Profile, help, security, retention and sharing use settings.dart. Enrollment, reassignment and patient record creation by staff are deliberately restricted to trusted administration. The Figma prototype index and simulated scan are design-only.
+- The supplied SVG artwork contains paths, rectangles, groups and clip paths. Most characters have no named anatomical layers. Whole-character motion, loading indicators and current-data animations are used. The frame map is a destination crosswalk. It does not claim 88 pixel-identical replicas or individually tested states.

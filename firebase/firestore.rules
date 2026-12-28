@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function mine(uid){return request.auth!=null && request.auth.uid==uid;}
+  function verified(){return request.auth!=null && request.auth.token.email_verified==true;}
+  function user(uid){return get(/databases/$(database)/documents/users/$(uid)).data;}
+  function self(){return user(request.auth.uid);}
+  function own(pid){return mine(pid)&&verified()&&self().role=='patient';}
+  function nurse(){return verified()&&self().role=='nurse'&&self().hospitalId is string&&self().hospitalId.size()>0;}
+  function assigned(pid){
+   let grant=get(/databases/$(database)/documents/users/$(request.auth.uid)/assigned/$(pid)).data;
+   let p=user(pid);
+   return nurse()&&p.role=='patient'&&p.sharing==true&&grant.active==true
+    &&grant.patientId==pid&&grant.nurseUid==request.auth.uid&&p.epoch==grant.epoch
+    &&grant.hospitalId==self().hospitalId&&p.hospitalId==self().hospitalId;
+  }
+  function permitted(pid){return own(pid)||(verified()&&assigned(pid));}
+  function str(v){return v is string&&v.size()>0&&v.size()<=100;}
+  function refid(v){return v is string&&v.matches('^[a-zA-Z0-9_-]{1,160}$');}
+  function afterUser(uid){return getAfter(/databases/$(database)/documents/users/$(uid)).data;}
+  function registration(uid,d){
+   let common=['uid','email','name','hospital','requestedRole','role','sharing','team','epoch','createdAt','updatedAt','consented'];
+   return mine(uid)&&d.uid==uid&&d.email==request.auth.token.email&&str(d.name)
+    &&d.hospital is string&&d.hospital.size()<=100&&d.createdAt==request.time&&d.updatedAt==request.time&&d.consented==request.time
+    &&d.sharing==false&&d.team=={}&&d.epoch==0&&(
+    (d.role=='patient'&&d.requestedRole=='Patient'&&d.keys().hasOnly(common.concat(['dob','contact','patientId']))
+     &&d.patientId==uid&&d.dob.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&d.contact is string&&d.contact.size()<=20
+     &&getAfter(/databases/$(database)/documents/patients/$(uid)).data.ownerUid==uid)
+    ||(d.role=='pending'&&d.requestedRole=='Nurse'&&str(d.staff)&&str(d.hospital)&&d.keys().hasOnly(common.concat(['staff']))
+     &&getAfter(/databases/$(database)/documents/nurseRequests/$(uid)).data.status=='pending'));
+  }
+  function editProfile(uid,d){
+   let old=resource.data;
+   let diff=d.diff(old).affectedKeys();
+   return verified()&&mine(uid)&&d.updatedAt==request.time&&(
+    (str(d.name)&&((old.role=='nurse'&&diff.hasOnly(['updatedAt','name']))||
+     (old.role=='patient'&&diff.hasOnly(['updatedAt','name','contact'])&&d.contact is string&&d.contact.size()<=20
+       &&getAfter(/databases/$(database)/documents/patients/$(uid)).data.name==d.name)))||
+    (old.role=='patient'&&((d.sharing==true&&diff.hasOnly(['sharing','updatedAt']))||
+     (d.sharing==false&&d.team=={}&&d.epoch==old.epoch+1&&diff.hasOnly(['team','epoch','sharing','updatedAt'])))));
+  }
+  match /users/{uid}{
+   allow get: if mine(uid)&&verified();
+   allow create: if registration(uid,request.resource.data);
+   allow update: if editProfile(uid,request.resource.data);
+   match /assigned/{pid}{
+    allow read: if mine(uid)&&nurse()&&resource.data.active==true&&resource.data.hospitalId==self().hospitalId;
+   }
+   match /tokens/{installation}{
+    allow create,update: if mine(uid)&&verified()&&self().role in ['patient','nurse']
+      &&installation.matches('^[a-f0-9-]{36}$')&&request.resource.data.keys().hasOnly(['ownerUid','platform','token','updatedAt'])
+      &&request.resource.data.ownerUid==uid&&request.resource.data.platform in ['android','ios']
+      &&request.resource.data.token is string&&request.resource.data.token.size()>0&&request.resource.data.token.size()<=4096
+      &&request.resource.data.updatedAt==request.time;
+    allow delete: if mine(uid);
+   }
+  }
+  match /deletionRequests/{uid}{
+   allow create,update: if mine(uid)&&verified()&&request.auth.token.auth_time * 1000 > request.time.toMillis() - 300000
+    &&request.resource.data.keys().hasOnly(['requestedAt'])&&request.resource.data.requestedAt==request.time;
+  }
+  match /nurseRequests/{uid}{
+   allow create: if mine(uid)&&afterUser(uid).role=='pending'&&request.resource.data.keys().hasOnly(['nurseUid','staffId','requestedHospital','status','requestedAt'])
+    &&request.resource.data.nurseUid==uid&&request.resource.data.staffId==afterUser(uid).staff
+    &&request.resource.data.requestedHospital==afterUser(uid).hospital&&request.resource.data.status=='pending'&&request.resource.data.requestedAt==request.time;
+   allow get: if mine(uid)&&verified();
+  }
+  function base(pid,d){return d.patient==pid&&refid(d.device)&&d.received is int&&d.received>0&&d.received<=request.time.toMillis()+30000&&d.connected is bool;}
+  function metric(d,k,lo,hi){return !(k in d)||(d[k] is number&&d[k]>=lo&&d[k]<=hi);}
+  function sampleKeys(){return ['patient','device','session','id','received','seq','capture','sessionStarted','technical','event','firmware','signal','lowBattery','position','max','tmp','mpu','alert','buzzer','hr','spo2','temp','rr','battery','angle','ir','red','voltage','ax','ay','az','gx','gy','gz','connected'];}
+  function sample(pid,d){
+   return base(pid,d)&&refid(d.session)&&refid(d.id)&&
+    ((d.connected==false&&d.technical in ['Watch disconnected','Monitoring interrupted','Monitoring ended']&&d.keys().hasOnly(['patient','device','session','id','received','connected','technical','event','route','status','severity','source','uploadedAt']))
+    ||(d.connected==true&&!('technical' in d)&&d.seq is int&&d.seq>=0&&d.seq<=4294967295))
+    &&metric(d,'hr',1,300)&&metric(d,'spo2',0,100)&&metric(d,'temp',-50,150)&&metric(d,'rr',1,300)
+    &&metric(d,'angle',-360,360)&&metric(d,'battery',0,100)&&metric(d,'voltage',0,10)
+    &&metric(d,'ir',0,10000000)&&metric(d,'red',0,10000000)
+    &&metric(d,'ax',-200,200)&&metric(d,'ay',-200,200)&&metric(d,'az',-200,200)
+    &&metric(d,'gx',-100,100)&&metric(d,'gy',-100,100)&&metric(d,'gz',-100,100)
+    &&(!('capture' in d)||(d.capture is int&&d.capture>0&&d.capture<=d.received+5000))
+    &&(!('sessionStarted' in d)||(d.sessionStarted is int&&d.sessionStarted>0&&d.sessionStarted<=d.received))
+    &&d.get('lowBattery',false) is bool&&str(d.get('firmware','unknown'))
+    &&d.get('signal','good') in ['good','poor']&&d.get('buzzer','OFF') in ['ON','OFF']
+    &&d.get('alert','NORMAL') in ['DANGER','NORMAL','WARNING']
+    &&d.get('position','Unknown') in ['Unknown','Sitting','Standing','Supine','Left side','Right side','Resting']
+    &&d.get('tmp','OK') in ['OK','ERROR','NOT FOUND']&&d.get('mpu','OK') in ['OK','ERROR','NOT FOUND']
+    &&d.get('max','OK') in ['OK','ERROR','NOT FOUND','NO FINGER']
+    &&(d.get('tmp','OK')=='OK'||!('temp' in d))&&(d.get('max','OK')=='OK'||!d.keys().hasAny(['hr','spo2']))
+    &&(d.get('mpu','OK')=='OK'||!d.keys().hasAny(['rr','position','angle','ax','ay','az','gx','gy','gz']))
+    &&(!('event' in d)||str(d.event));
+  }
+  function newer(d){return resource==null||resource.data.received<d.received;}
+  function warning(d){
+   return (d.event=='DANGER'&&d.alert=='DANGER'&&d.severity=='critical')||
+    (d.event=='WARNING'&&d.alert=='WARNING'&&d.severity=='warning')||
+    (d.severity=='technical'&&((!d.connected&&d.event==d.technical)||(d.event=='Low battery'&&d.lowBattery==true)
+    ||(d.event=='Poor signal'&&d.signal=='poor')||(d.get('tmp','OK')!='OK'&&d.event=='tmp • '+d.tmp)
+    ||(d.get('mpu','OK')!='OK'&&d.event=='mpu • '+d.mpu)||(d.get('max','OK')!='OK'&&d.event=='max • '+d.max)));
+  }
+  function eventAfter(pid,aid,action){
+   let event=getAfter(/databases/$(database)/documents/patients/$(pid)/alerts/$(aid)/events/$(action)).data;
+   return event.actor==request.auth.uid&&event.at==request.time&&event.action==action;
+  }
+  match /patients/{pid}{
+   allow get: if permitted(pid);
+   allow create: if mine(pid)&&afterUser(pid).role=='patient'&&request.resource.data=={
+    'name':afterUser(pid).name,'patientId':pid,'ownerUid':pid,'createdAt':request.time,'updatedAt':request.time};
+   allow update: if own(pid)&&request.resource.data.updatedAt==request.time&&(
+    (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt'])&&request.resource.data.name==afterUser(pid).name)||
+    (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['latest','updatedAt'])
+    &&request.resource.data.latest.keys().hasOnly(sampleKeys())&&sample(pid,request.resource.data.latest)
+    &&(!('latest' in resource.data)||request.resource.data.latest.received>resource.data.latest.received)));
+   match /readings/{rid}{
+    allow read: if permitted(pid);
+    allow create,update: if own(pid)&&newer(request.resource.data)&&request.resource.data.uploadedAt==request.time
+     &&request.resource.data.keys().hasOnly(sampleKeys().concat(['uploadedAt']))&&sample(pid,request.resource.data)
+     &&(rid==request.resource.data.id||rid.matches('^sample_[0-9]+$'));
+   }
+   match /{kind}/{id}{
+    allow read: if kind in ['sessions','devices']&&permitted(pid);
+    allow create,update: if kind in ['sessions','devices']&&own(pid)&&base(pid,request.resource.data)&&newer(request.resource.data)
+     &&request.resource.data.uploadedAt==request.time&&(
+      (kind=='devices'&&id==request.resource.data.device&&request.resource.data.keys().hasOnly(['patient','device','received','connected','firmware','uploadedAt'])&&str(request.resource.data.get('firmware','unknown')))
+      ||(kind=='sessions'&&id==request.resource.data.session&&refid(id)&&request.resource.data.keys().hasOnly(['patient','session','device','received','connected','startedAt','endedAt','uploadedAt'])
+      &&request.resource.data.get('startedAt',1) is int&&request.resource.data.get('endedAt',1) is int));
+   }
+   match /notes/{id}{
+    allow read: if assigned(pid);
+    allow create: if assigned(pid)&&request.resource.data.keys().hasOnly(['text','received','actor','createdAt'])
+     &&request.resource.data.actor==request.auth.uid&&request.resource.data.createdAt==request.time&&request.resource.data.received is int
+     &&request.resource.data.text is string&&request.resource.data.text.size()>0&&request.resource.data.text.size()<=1000;
+   }
+   match /alerts/{aid}{
+    allow read: if permitted(pid);
+    allow create: if own(pid)&&request.resource.data.id==aid&&request.resource.data.uploadedAt==request.time
+     &&request.resource.data.keys().hasOnly(sampleKeys().concat(['route','severity','source','status','uploadedAt']))
+     &&sample(pid,request.resource.data)&&warning(request.resource.data)&&refid(request.resource.data.route)
+     &&request.resource.data.source in ['watch','gateway']&&request.resource.data.status in ['active','historical']
+     &&eventAfter(pid,aid,'created');
+    allow update: if assigned(pid)&&(
+     (resource.data.status=='active'&&request.resource.data.status=='acknowledged'
+      &&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','ackAt','ackBy'])
+      &&request.resource.data.ackBy==request.auth.uid&&request.resource.data.ackAt==request.time&&eventAfter(pid,aid,'ack'))||
+     (resource.data.status=='acknowledged'&&request.resource.data.status=='resolved'
+      &&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt','resolvedBy'])
+      &&request.resource.data.resolvedBy==request.auth.uid&&request.resource.data.resolvedAt==request.time&&eventAfter(pid,aid,'resolve')));
+    match /events/{action}{
+     allow read: if permitted(pid);
+     allow create: if request.resource.data=={'actor':request.auth.uid,'action':action,'at':request.time}
+      &&((action=='created'&&own(pid)&&!exists(/databases/$(database)/documents/patients/$(pid)/alerts/$(aid))&&existsAfter(/databases/$(database)/documents/patients/$(pid)/alerts/$(aid)))||
+      (assigned(pid)&&((action=='ack'&&getAfter(/databases/$(database)/documents/patients/$(pid)/alerts/$(aid)).data.ackAt==request.time)
+      ||(action=='resolve'&&getAfter(/databases/$(database)/documents/patients/$(pid)/alerts/$(aid)).data.resolvedAt==request.time))));
+    }
+   }
+  }
+ }
+}
